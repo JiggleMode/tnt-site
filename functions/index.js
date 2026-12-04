@@ -37,7 +37,7 @@ const GAMES = {
   "goal-runner": { name: "Goal Runner", url: "https://claude.ai/artifact/1fDFRZqzF3H34RjEoQ9hDR" },
   "kingdoms": { name: "Football Kingdoms", url: "https://claude.ai/artifact/6fC5bx8V24yNqCfWoUUeCK" },
   "trick-shot": { name: "Trick Shot Island", url: "https://claude.ai/artifact/RKmFW2DVamFqeeC3yiYkPq" },
-  "airbus": { name: "Airbus Flight Captain", url: "https://claude.ai/artifact/E7LmgWoo74FPY9H5cJjv4A" },
+  "airbus": { name: "Jetliner Captain", url: "https://claude.ai/artifact/E7LmgWoo74FPY9H5cJjv4A" },
   "sovereign": { name: "Iron Sovereign", url: "https://claude.ai/artifact/GEiUYYiZqUNSsbKPQ5yWB4" },
   "pirate": { name: "Helm of the Seven Seas", url: "https://claude.ai/artifact/SNPeEFP5qUKWYz67QydzF3" },
   "dragon": { name: "Dragon War: Skyreach", url: "https://claude.ai/artifact/NZM5os23S1zGWM7Taqxp7U" },
