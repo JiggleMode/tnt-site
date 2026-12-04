@@ -406,7 +406,7 @@ const render = () => {
 $('nav').innerHTML = main.map(g => `<a href="#${g.id}">${esc(g.name)}</a>`).join('') + `<a href="#football">Street Football Series</a>`;
 ['pc1', 'pc2', 'pc3'].forEach((id, i) => $(id).innerHTML = poster(games.find(g => g.id === ['airbus', 'dragon', 'neon-f1'][i]) || games[i]));
 
-const tick = ["17 games and counting","New: Airbus Flight Captain","New: Iron Sovereign","New: Helm of the Seven Seas","New: Dragon War: Skyreach","New: Neon F1 Circuit","New: Paper Dogfight","Launch offer: 20% off your first game","Buy once, play forever","Sign in with Google, Apple or Microsoft","Iron Ring Legends: build your superstar","Katana Drop: one blade, flying fruit","Deep Dig 3D: find the ores","Summer Games Athletics: go for gold","Open Road Rally: floor it","Fairway Twenty Golf: now with rivals","Street Football World Tour: Rio to Lagos","Football Kingdoms: take the Shadow Throne","TnT = T and T"];
+const tick = ["17 games and counting","New: Airbus Flight Captain","New: Iron Sovereign","New: Helm of the Seven Seas","New: Dragon War: Skyreach","New: Neon F1 Circuit","New: Paper Dogfight","Launch offer: 20% off your first game","Buy once, play forever","Sign in with Google","Iron Ring Legends: build your superstar","Katana Drop: one blade, flying fruit","Deep Dig 3D: find the ores","Summer Games Athletics: go for gold","Open Road Rally: floor it","Fairway Twenty Golf: now with rivals","Street Football World Tour: Rio to Lagos","Football Kingdoms: take the Shadow Throne","TnT = T and T"];
 const th = tick.map(t => `<span>${esc(t)}</span>`).join('');
 $('ticker').innerHTML = th + th;
 const feed = ["Six new games just landed","Airbus Flight Captain: fly a real glass cockpit","Dragon War: Skyreach: burn the enemy keep","Deep Dig 3D: now with the Nether and the Void Dragon","New in golf: play 2 to 4 rivals","New: Street Football Series","Goal Runner: a penalty every 30 seconds","Trick Shot Island: 12 levels, 3 stars each","Kick Quest: beat the Robo-Keeper","Iron Ring Legends: create a superstar","Your unlocks follow your account","More games coming soon"];
@@ -422,8 +422,6 @@ const loginScreen = msg => {
     <p class="fine" style="margin:8px 0 0">${esc(msg || 'Sign in to unlock games and keep them on every device.')}</p>
     ${ready ? `<div class="prov">
       <button type="button" data-prov="google">Continue with Google</button>
-      <button type="button" class="dark" data-prov="apple">Continue with Apple</button>
-      <button type="button" class="ms" data-prov="microsoft">Continue with Microsoft</button>
     </div><p class="err" id="lErr" hidden></p>`
     : `<p class="soon" style="margin-top:16px">Sign-in isn't switched on yet. Check back soon.</p>`}`;
   open();
@@ -479,9 +477,7 @@ const fail = (id, e) => { const p = $(id); if (!p) return; p.hidden = false; p.t
 
 /* ---- sign in ---- */
 const PROVIDERS = {
-  google: () => new F.GoogleAuthProvider(),
-  apple: () => { const p = new F.OAuthProvider('apple.com'); p.addScope('email'); p.addScope('name'); return p; },
-  microsoft: () => { const p = new F.OAuthProvider('microsoft.com'); p.setCustomParameters({prompt: 'select_account'}); return p; }
+  google: () => new F.GoogleAuthProvider()
 };
 const signIn = async (k, btn) => {
   btn.disabled = true;

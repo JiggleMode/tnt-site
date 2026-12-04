@@ -4,7 +4,7 @@
 
 | File | What it does |
 |---|---|
-| `public/index.html` | The shop. It has the Google, Apple and Microsoft sign-in, the launch offer, and Razorpay checkout. |
+| `public/index.html` | The shop. It has Google sign-in, the launch offer, and Razorpay checkout. |
 | `public/play.html` | The player. It loads a game the person owns and records each play session. |
 | `public/admin.html` | Your dashboard for revenue, play time, player preferences, the session audit trail, CSV exports and the offer settings. |
 | `public/config.js` | **Paste your Firebase config here.** All three pages use it. |
@@ -75,8 +75,6 @@ The Razorpay setup below is only needed if you switch back to automatic payments
 
 ### 2. Sign-in (Authentication > Sign-in method)
 - **Google:** turn it on.
-- **Microsoft:** register an app in the Azure portal, add Firebase's redirect URL, then paste the client ID and secret into Firebase.
-- **Apple:** needs an Apple Developer account ($99 a year). Create a Services ID and key, add the redirect URL, then paste the details into Firebase.
 
 ### 3. Razorpay
 1. Complete KYC on razorpay.com. Use **test mode** first.
