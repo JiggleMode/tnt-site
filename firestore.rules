@@ -37,6 +37,15 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Game files, played on our own site. Only owners of the game (and admins) can read one.
+    match /gameFiles/{gameId} {
+      allow read: if isAdmin() || (signedIn() && owns(gameId));
+      allow write: if isAdmin() && request.resource.data.html is string;
+    }
+    match /gameFileInfo/{gameId} {
+      allow read, write: if isAdmin();
+    }
+
     // Play links for games not uploaded to Storage: only owners (and admins) can read them.
     match /gameLinks/{gameId} {
       allow read: if isAdmin() || (signedIn() && owns(gameId));

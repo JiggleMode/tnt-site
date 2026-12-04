@@ -117,27 +117,8 @@ const csv = (name, head, rows) => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
 
-/* Fallback links for games whose file isn't uploaded to Storage. Stored in Firestore gameLinks/<id>,
-   which only owners of that game can read. Written once from here when an admin opens the dashboard. */
-const LINKS = {
-  "wrestling": "https://claude.ai/artifact/9qCiaboUuL8ygGvvf1SYk2",
-  "katana": "https://claude.ai/artifact/Tmxdy9WAtjW3gi7BbdAcMy",
-  "mining": "https://claude.ai/artifact/MvJfdh2axT9e1r8FE1wXse",
-  "marathon": "https://claude.ai/artifact/2feTbA426dCpFfvsR2iZ7T",
-  "rally": "https://claude.ai/artifact/MfPXtAqCt659SCjS15RN32",
-  "golf": "https://claude.ai/artifact/DxhsuFoe3CSH3FZWYDQhUc",
-  "street-tour": "https://claude.ai/artifact/SqFM6e2Y4GrrCJqYZpeoz3",
-  "kick-quest": "https://claude.ai/artifact/7pkN66b9qzzrs3PWzJrfT2",
-  "goal-runner": "https://claude.ai/artifact/1fDFRZqzF3H34RjEoQ9hDR",
-  "kingdoms": "https://claude.ai/artifact/6fC5bx8V24yNqCfWoUUeCK",
-  "trick-shot": "https://claude.ai/artifact/RKmFW2DVamFqeeC3yiYkPq",
-};
-const seedLinks = async (F, db) => {
-  try {
-    const have = new Map((await F.getDocs(F.collection(db, 'gameLinks'))).docs.map(d => [d.id, d.data().url]));
-    await Promise.all(Object.entries(LINKS).filter(([id, url]) => have.get(id) !== url).map(([id, url]) => F.setDoc(F.doc(db, 'gameLinks', id), { url })));
-  } catch (e) { console.warn('Could not save game links', e); }
-};
+const loadScript = src => new Promise((ok, no) => { const t = document.createElement('script'); t.src = src; t.onload = ok; t.onerror = no; document.head.appendChild(t); });
+const kb = n => (n / 1024).toFixed(0) + ' KB';
 
 const boot = async () => {
   if (!firebaseConfig.apiKey) return gate('<h2>Not set up yet</h2><p class="note">Add your Firebase config to config.js.</p>');
@@ -156,7 +137,6 @@ const boot = async () => {
   }
   const isAdmin = (await F.getDoc(F.doc(db, 'admins', user.uid)).catch(() => null))?.exists?.();
   if (!isAdmin) return gate(`<h2>Admins only</h2><p class="note">To make this account an admin, create a Firestore document <b>admins/&lt;your id&gt;</b> in the Firebase console.<br>Your id: <code>${esc(user.uid)}</code></p>`);
-  seedLinks(F, db);
 
   /* ---- approve / reject a UPI order ---- */
   const decide = async (code, ok) => F.runTransaction(db, async tx => {
@@ -213,6 +193,7 @@ const boot = async () => {
       q('sessions', 'startedAt', 5000), q('payments', 'at', 5000), q('events', 'at', 10000),
       F.getDoc(F.doc(db, 'config', 'promo')),
     ]);
+    const gi = await F.getDocs(F.collection(db, 'gameFileInfo')).catch(() => ({ docs: [] }));
     const po = await F.getDocs(F.query(F.collection(db, 'orders'), F.where('status', '==', 'pending'), F.limit(500))).catch(() => ({ docs: [] }));
     data = {
       users: us.docs.map(d => ({ id: d.id, ...d.data() })),
@@ -220,6 +201,7 @@ const boot = async () => {
       sessions: ss.docs.map(d => ({ id: d.id, ...d.data() })),
       payments: ps.docs.map(d => ({ id: d.id, ...d.data() })),
       events: es.docs.map(d => d.data()),
+      fileInfo: Object.fromEntries(gi.docs.map(d => [d.id, d.data()])),
       pendingOrders: po.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (ts(a.createdAt) || 0) - (ts(b.createdAt) || 0)),
       promo: { active: true, percent: 20, firstPurchaseOnly: true, label: '20% off your first game', ...(pr.exists() ? pr.data() : {}) },
       days, capped: ss.size >= 5000 || es.size >= 10000
@@ -321,6 +303,15 @@ const boot = async () => {
         ${payments.map(p => `<tr><td data-l="When">${when(ts(p.at))}</td><td data-l="Player">${esc(p.email || who(p.uid))}</td><td data-l="Game">${esc(gname(p.gameId))}</td><td class="n" data-l="Amount">${inr(p.amount)}</td><td class="n" data-l="Discount">${p.discountPercent ? p.discountPercent + '%' : '—'}</td><td data-l="Payment id">${esc(p.paymentId)}</td></tr>`).join('') || '<tr><td colspan="6" class="note">No payments in this period.</td></tr>'}
         </tbody></table></div></div>
 
+      <div class="card wide" id="files"><h2>Game files</h2><p class="sub">Games are played from here, on your own site, so buyers never see a Claude sign-in. Only owners of a game can load its file. Upload the game-files zip, or one or more <b>&lt;game id&gt;.html</b> files, to add or update games.</p>
+        <div class="tools"><label class="b" for="gfile" style="cursor:pointer">Upload zip or HTML files</label><input type="file" id="gfile" accept=".zip,.html,.htm" multiple hidden>
+          <span class="note" id="gmsg" role="status">${games.filter(g => data.fileInfo[g.id]).length} of ${games.length} games uploaded</span></div>
+        <div class="scroll"><table class="stack"><thead><tr><th>Game</th><th>Id (file name)</th><th>Status</th><th class="n">Size</th><th>Updated</th></tr></thead><tbody>
+        ${games.map(g => { const f = data.fileInfo[g.id]; return `<tr><td data-l="Game">${esc(g.name)}</td><td data-l="Id"><code>${esc(g.id)}.html</code></td>
+          <td data-l="Status">${f ? '<span class="ok">Ready to play</span>' : '<span style="color:var(--gold)">Missing: buyers see "Almost ready"</span>'}</td>
+          <td class="n" data-l="Size">${f ? kb(f.size || 0) : '—'}</td><td data-l="Updated">${f ? when(ts(f.updatedAt)) : '—'}</td></tr>`; }).join('')}
+        </tbody></table></div></div>
+
       <div class="card wide"><h2>Launch offer</h2><p class="sub">Changes apply to the shop and to new orders straight away.</p>
         <form class="promo" id="pf">
           <label class="sw"><input type="checkbox" id="pa" ${promo.active ? 'checked' : ''}> Offer is on</label>
@@ -353,6 +344,37 @@ const boot = async () => {
       S.map(s => [s.id, who(s.uid), (U[s.uid] || {}).email, s.uid, gname(s.gameId), iso(s.start), iso(s.end), s.endedAt ? 'yes' : 'no', s.activeSeconds || 0, Math.round(s.wall), s.inputs || 0, s.device && s.device.platform, s.device && s.device.touch, s.tz])));
     $('paycsv').addEventListener('click', () => csv('tnt-payments.csv', ['when', 'email', 'uid', 'game', 'amount_inr', 'discount_percent', 'payment_id', 'order_id', 'source'],
       payments.map(p => [iso(ts(p.at)), p.email, p.uid, gname(p.gameId), (p.amount || 0) / 100, p.discountPercent || 0, p.paymentId, p.orderId, p.source])));
+
+    $('gfile').addEventListener('change', async e => {
+      const files = [...e.target.files], items = [], log = [];
+      const say = t => { $('gmsg').textContent = t; };
+      try {
+        for (const f of files) {
+          if (/\.zip$/i.test(f.name)) {
+            say('Opening zip…');
+            if (!window.JSZip) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+            const z = await window.JSZip.loadAsync(f);
+            for (const ent of Object.values(z.files)) if (!ent.dir && /\.html?$/i.test(ent.name)) items.push({ name: ent.name.split('/').pop(), text: await ent.async('string') });
+          } else if (/\.html?$/i.test(f.name)) items.push({ name: f.name, text: await f.text() });
+        }
+        let done = 0;
+        for (const it of items) {
+          const id = it.name.replace(/\.html?$/i, '').toLowerCase();
+          if (!G[id]) { log.push(`${it.name}: not a game id, skipped`); continue; }
+          const size = new Blob([it.text]).size;
+          if (size > 1000000) { log.push(`${it.name}: over 1 MB, skipped`); continue; }
+          say(`Uploading ${G[id].name}…`);
+          await F.setDoc(F.doc(db, 'gameFiles', id), { html: it.text, updatedAt: F.serverTimestamp() });
+          await F.setDoc(F.doc(db, 'gameFileInfo', id), { size, updatedAt: F.serverTimestamp(), by: user.email || '' });
+          data.fileInfo[id] = { size, updatedAt: F.Timestamp.now() }; done++;
+        }
+        draw(); $('files').scrollIntoView();
+        $('gmsg').textContent = `Uploaded ${done} game${done === 1 ? '' : 's'}.` + (log.length ? ' ' + log.join('; ') : '');
+      } catch (err) {
+        say(err.code === 'permission-denied' ? 'Not allowed: publish the latest firestore.rules first (see README).' : 'Upload failed: ' + err.message);
+      }
+      e.target.value = '';
+    });
 
     $('pf').addEventListener('submit', async e => {
       e.preventDefault();

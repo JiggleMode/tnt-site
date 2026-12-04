@@ -228,15 +228,15 @@ dialog::backdrop{background:rgba(2,14,18,.72);backdrop-filter:blur(6px);-webkit-
   <div class="hero-in">
     <div>
       <span class="badge"><i></i>Made with Claude</span>
-      <h1>The <b>TnT</b> Brother Games<span>Two brothers. Eleven games.</span></h1>
-      <p class="lead">TnT stands for T and T, two brothers whose names both start with T. Wrestling, slicing, mining, running, racing, golf and a full street football series, all built from scratch.</p>
+      <h1>The <b>TnT</b> Brother Games<span>Two brothers. 17 games.</span></h1>
+      <p class="lead">TnT stands for T and T, two brothers whose names both start with T. Fly an airliner or a dragon, captain a pirate ship, race neon F1 cars, wrestle, mine, golf and play a full street football series, all built from scratch.</p>
       <div class="btns">
         <a class="btn" href="#games">Browse games</a>
         <button class="btn ghost" id="random" type="button">Surprise me</button>
       </div>
       <div class="stats">
-        <div><b data-n="11">0</b>games</div>
-        <div><b data-n="4">0</b>full 3D worlds</div>
+        <div><b data-n="17">0</b>games</div>
+        <div><b data-n="10">0</b>full 3D worlds</div>
         <div><b>₹<span data-n="50">0</span></b>per game</div>
       </div>
     </div>
@@ -308,6 +308,12 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let uid = 0;
 const ball = (x, y, r) => `<g transform="translate(${x} ${y})"><circle r="${r}" fill="rgba(255,255,255,.12)"/><polygon points="0,${-r*.45} ${r*.43},${-r*.14} ${r*.27},${r*.37} ${-r*.27},${r*.37} ${-r*.43},${-r*.14}" fill="#fff" stroke="none"/></g>`;
 const GL = {
+plane:`<path d="M30 150 H290" stroke-width="2" opacity=".5"/><path d="M60 118 L250 98 Q276 96 280 104 Q276 112 250 114 L60 126 Z" fill="rgba(255,255,255,.14)"/><path d="M150 108 L118 62 H134 L192 104M154 118 L130 150 H146 L196 114M64 118 L52 92 H62 L84 116"/><path d="M200 102h40" stroke-width="2"/>`,
+sovereign:`<path d="M160 40 L204 64 V112 Q204 150 160 172 Q116 150 116 112 V64 Z" fill="rgba(255,255,255,.12)"/><path d="M136 96 H184M160 96 V140"/><circle cx="160" cy="70" r="7" fill="#fff" stroke="none"/><path d="M84 60 l14 18 M236 60 l-14 18 M72 120 l22 -4 M248 120 l-22 -4" stroke-width="2"/><path d="M250 30 l-10 22 8 0 -10 22" stroke-width="2"/>`,
+ship:`<path d="M20 168 Q60 156 100 168 T180 168 T260 168 T340 168" stroke-width="2"/><path d="M96 140 H226 L206 164 H116 Z" fill="rgba(255,255,255,.14)"/><path d="M160 140 V36M128 140 V60"/><path d="M164 42 Q204 64 164 92Z M164 96 Q196 112 164 132Z M132 64 Q158 80 132 100Z" fill="rgba(255,255,255,.18)"/><path d="M160 36 l16 -6 -16 -6" fill="#fff" stroke="none"/>`,
+dragon:`<path d="M60 120 Q110 60 150 104 Q170 70 220 50 Q206 84 214 98 Q250 96 276 120 Q236 116 214 124 Q190 150 150 132 Q110 150 60 120 Z" fill="rgba(255,255,255,.12)"/><path d="M150 104 Q170 120 214 124"/><circle cx="262" cy="116" r="3" fill="#fff" stroke="none"/><path d="M280 122 q20 -4 30 6 q-14 0 -22 8" stroke-width="2"/><path d="M40 176 h40v-24h12v24h40" stroke-width="2" opacity=".6"/>`,
+f1:`<path d="M30 190 L130 110 M290 190 L190 110" stroke-width="2"/><path d="M84 168 H236 L246 180 H74 Z M120 168 L134 150 H186 L200 168" fill="rgba(255,255,255,.14)"/><path d="M60 156 H100 M220 156 H260" stroke-width="5"/><circle cx="96" cy="182" r="9" fill="#fff" stroke="none"/><circle cx="224" cy="182" r="9" fill="#fff" stroke="none"/><path d="M60 60 l20 -12 M70 80 l30 -10 M250 50 l-20 -10 M240 74 l-30 -6" stroke-width="2" opacity=".7"/>`,
+paper:`<path d="M60 130 L250 70 L150 120 Z" fill="rgba(255,255,255,.16)"/><path d="M250 70 L150 120 L160 150 Z" fill="rgba(255,255,255,.08)"/><path d="M150 120 L134 136"/><path d="M40 150 q30 -20 60 -10 t60 -14" stroke-dasharray="4 8" stroke-width="2"/><path d="M30 30 H290 M30 52 H290 M30 172 H290" stroke-width="1" opacity=".25"/><path d="M52 20 V190" stroke-width="1" opacity=".4"/>`,
 wrestle:`<path d="M70 160 L112 92 H208 L250 160 Z" fill="rgba(255,255,255,.06)"/><path d="M112 92V58M208 92V58M70 160V118M250 160V118"/><path d="M70 124 L112 64 H208 L250 124M70 140 L112 78 H208 L250 140"/><path d="M124 124 H140 M180 124 H196"/><ellipse cx="160" cy="124" rx="20" ry="13" fill="rgba(255,255,255,.12)"/><circle cx="160" cy="124" r="5" fill="#fff" stroke="none"/>`,
 katana:`<g transform="translate(-6 -6)"><path d="M126 120 A36 36 0 0 1 176 70 Z" fill="rgba(255,255,255,.12)"/></g><g transform="translate(6 6)"><path d="M126 120 A36 36 0 0 0 176 70 Z" fill="rgba(255,255,255,.12)"/></g><path d="M66 180 L250 -4" stroke-width="2"/><path d="M56 190 L78 168" stroke-width="9" stroke-linecap="round"/><circle cx="96" cy="58" r="3" fill="#fff" stroke="none"/><circle cx="232" cy="140" r="4" fill="#fff" stroke="none"/>`,
 mine:`<path d="M160 46 L204 70 L160 94 L116 70 Z" fill="rgba(255,255,255,.14)"/><path d="M116 70 V122 L160 146 V94M204 70 V122 L160 146"/><path d="M138 104 l6 -6 6 6 -6 6z M176 112 l6 -6 6 6 -6 6z" fill="#fff" stroke="none"/><path d="M214 40 Q244 22 270 46"/><path d="M240 34 L266 86" stroke-width="5" stroke-linecap="round"/>`,
@@ -398,12 +404,12 @@ const render = () => {
 };
 
 $('nav').innerHTML = main.map(g => `<a href="#${g.id}">${esc(g.name)}</a>`).join('') + `<a href="#football">Street Football Series</a>`;
-['pc1', 'pc2', 'pc3'].forEach((id, i) => $(id).innerHTML = poster(games[[0, 6, 4][i]]));
+['pc1', 'pc2', 'pc3'].forEach((id, i) => $(id).innerHTML = poster(games.find(g => g.id === ['airbus', 'dragon', 'neon-f1'][i]) || games[i]));
 
-const tick = ["11 games and counting","Launch offer: 20% off your first game","Buy once, play forever","Sign in with Google, Apple or Microsoft","Iron Ring Legends: build your superstar","Katana Drop: one blade, flying fruit","Deep Dig 3D: find the ores","Summer Games Athletics: go for gold","Open Road Rally: floor it","Fairway Twenty Golf: now with rivals","Street Football World Tour: Rio to Lagos","Football Kingdoms: take the Shadow Throne","TnT = T and T"];
+const tick = ["17 games and counting","New: Airbus Flight Captain","New: Iron Sovereign","New: Helm of the Seven Seas","New: Dragon War: Skyreach","New: Neon F1 Circuit","New: Paper Dogfight","Launch offer: 20% off your first game","Buy once, play forever","Sign in with Google, Apple or Microsoft","Iron Ring Legends: build your superstar","Katana Drop: one blade, flying fruit","Deep Dig 3D: find the ores","Summer Games Athletics: go for gold","Open Road Rally: floor it","Fairway Twenty Golf: now with rivals","Street Football World Tour: Rio to Lagos","Football Kingdoms: take the Shadow Throne","TnT = T and T"];
 const th = tick.map(t => `<span>${esc(t)}</span>`).join('');
 $('ticker').innerHTML = th + th;
-const feed = ["New in golf: play 2 to 4 rivals","New: Street Football Series","Goal Runner: a penalty every 30 seconds","Trick Shot Island: 12 levels, 3 stars each","Kick Quest: beat the Robo-Keeper","Iron Ring Legends: create a superstar","Your unlocks follow your account","More games coming soon"];
+const feed = ["Six new games just landed","Airbus Flight Captain: fly a real glass cockpit","Dragon War: Skyreach: burn the enemy keep","Deep Dig 3D: now with the Nether and the Void Dragon","New in golf: play 2 to 4 rivals","New: Street Football Series","Goal Runner: a penalty every 30 seconds","Trick Shot Island: 12 levels, 3 stars each","Kick Quest: beat the Robo-Keeper","Iron Ring Legends: create a superstar","Your unlocks follow your account","More games coming soon"];
 const fh = feed.map(t => `<li>${esc(t)}</li>`).join('');
 $('feed').innerHTML = fh + fh;
 

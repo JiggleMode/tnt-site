@@ -39,6 +39,19 @@
 - **Tables:** every game, every player (games owned, amount spent, play time, favourite game, last played), every **play session** (the audit trail) and every payment. Each table can be downloaded as a CSV.
 - **Launch offer controls:** switch it on or off, change the %, keep it first-purchase-only or not, and edit the label. Changes apply straight away.
 
+## Game files: games play on this site, not on claude.ai
+
+Buyers play every game on this site (`play.html`), so they never see a Claude sign-in. Each game's HTML is stored in Firestore at `gameFiles/<id>`, and the security rules let only owners of that game (and admins) read it. This works on the free Spark plan, with no Storage or Cloud Functions needed.
+
+**To add or update games**
+1. Open `/admin.html` and go to **Game files**.
+2. Upload the game-files zip, or one or more `<id>.html` files. The file name must match the game's id in `public/catalog.js`.
+3. The table shows which games are ready. A game without a file shows buyers an "Almost ready" message instead of a broken link.
+
+**After changing `firestore.rules`**, publish them: paste the file into Firebase console > Firestore > Rules > Publish, or run `firebase deploy --only firestore:rules`. Pushing to GitHub does not update the rules.
+
+**Adding a new game to the shop:** add it to `public/catalog.js` (and `GAMES` in `functions/index.js` if you use Razorpay), push to GitHub, then upload its `<id>.html` in the dashboard.
+
 ## Payments: UPI QR with manual approval (current mode)
 
 The shop currently takes payment by UPI QR code, with no payment gateway and no Cloud Functions:
