@@ -398,8 +398,8 @@ const render = () => {
   $('strip').innerHTML = chips + chips;
   $('flinks').innerHTML = games.map(g => link(g, '', esc(g.name) + (has(g) ? ' ✓' : ''))).join('');
   const n = list => list.filter(has).length;
-  $('c1').textContent = `${n(main)} of ${main.length} unlocked`;
-  $('c2').textContent = `${n(fb)} of ${fb.length} unlocked`;
+  $('c1').textContent = `${n(games)} of ${games.length} games unlocked`;
+  $('c2').textContent = `${n(fb)} of ${fb.length} football games unlocked`;
   document.querySelectorAll('.game').forEach(g => io.observe(g));
 };
 
