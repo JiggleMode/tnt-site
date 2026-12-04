@@ -237,7 +237,7 @@ dialog::backdrop{background:rgba(2,14,18,.72);backdrop-filter:blur(6px);-webkit-
       <div class="stats">
         <div><b data-n="17">0</b>games</div>
         <div><b data-n="10">0</b>full 3D worlds</div>
-        <div><b>₹<span data-n="50">0</span></b>per game</div>
+        <div><b>₹<span data-n="20">0</span></b>per game</div>
       </div>
     </div>
     <div class="fan" id="fan" role="img" aria-label="Key art from three TnT games behind the TnT logo">
@@ -253,7 +253,7 @@ dialog::backdrop{background:rgba(2,14,18,.72);backdrop-filter:blur(6px);-webkit-
 
 <div class="wrap">
   <section class="duo" aria-label="News">
-    <div class="bounce"><span id="bounceTxt">Every game, just <b>₹50</b></span></div>
+    <div class="bounce"><span id="bounceTxt">Every game, just <b>₹20</b></span></div>
     <div class="vbox">
       <h3><i></i>Live from TnT</h3>
       <div class="vwin"><ul class="vtrack" id="feed"></ul></div>
@@ -343,7 +343,7 @@ let user = null, owned = new Set(), unsub = null, unsubOrders = null, pending = 
 let orders = new Map(); /* gameId -> latest order { id (order code), status, amount } */
 /* launch offer: mirrors the server default; the live values come from Firestore config/promo */
 let promo = { active: true, percent: 20, firstPurchaseOnly: true, label: "20% off your first game" };
-const BASE = 50;
+const BASE = 20;
 const offer = () => {
   const pct = Math.max(0, Math.min(90, Number(promo.percent) || 0));
   const ok = promo.active && pct > 0 && (!promo.firstPurchaseOnly || purchases === 0);
