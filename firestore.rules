@@ -3,6 +3,10 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    // A parent/guardian (18+) has agreed to the privacy notice for this account.
+    function consented() {
+      return exists(/databases/$(database)/documents/consents/$(request.auth.uid));
+    }
     function owns(gameId) {
       let path = /databases/$(database)/documents/users/$(request.auth.uid);
       return exists(path) && gameId in get(path).data.get('unlocked', []);
@@ -28,13 +32,14 @@ service cloud.firestore {
         && request.resource.data.email is string && request.resource.data.email.size() < 200
         && request.resource.data.name is string && request.resource.data.name.size() < 200
         && request.resource.data.createdAt == request.time
+        && consented()
         && !owns(request.resource.data.gameId);
       allow read: if (signedIn() && resource.data.uid == request.auth.uid) || isAdmin();
       allow update: if isAdmin()
         && resource.data.status == 'pending'
         && request.resource.data.status in ['approved', 'rejected']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedAt','decidedBy']);
-      allow delete: if false;
+      allow delete: if isAdmin();   // only to erase an account's data on request
     }
 
     // Game files, played on our own site. Only owners of the game (and admins) can read one.
@@ -52,34 +57,53 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Play sessions (audit trail). A player can start a session only for a game they own,
-    // and can only move their own counters forward by small steps.
+    // Parent/guardian consent, recorded before an account can buy or play (India DPDP Act, children's data).
+    match /consents/{uid} {
+      allow read: if (signedIn() && request.auth.uid == uid) || isAdmin();
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['adult','guardian','notice','version','at'])
+        && request.resource.data.adult == true
+        && request.resource.data.guardian == true
+        && request.resource.data.notice == true
+        && request.resource.data.version is string && request.resource.data.version.size() < 20
+        && request.resource.data.at == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // Requests to erase an account's data. The account holder files one; admins action and delete it.
+    match /deletionRequests/{uid} {
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['email','at'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.at == request.time;
+      allow read: if (signedIn() && request.auth.uid == uid) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Play sessions: ANONYMOUS totals per game (no account id, no device details), so children are
+    // not tracked or monitored. Only owners of the game can add one, and only in small steps.
     match /sessions/{sid} {
-      allow create: if signedIn()
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.keys().hasOnly(['uid','gameId','startedAt','lastSeenAt','endedAt','activeSeconds','inputs','device','tz'])
+      allow create: if signedIn() && consented()
+        && request.resource.data.keys().hasOnly(['gameId','startedAt','lastSeenAt','endedAt','activeSeconds','platform'])
         && request.resource.data.activeSeconds == 0
         && request.resource.data.startedAt == request.time
+        && request.resource.data.platform in ['phone','tablet','computer']
         && owns(request.resource.data.gameId);
       allow update: if signedIn()
-        && resource.data.uid == request.auth.uid
+        && owns(resource.data.gameId)
         && resource.data.endedAt == null
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeSeconds','inputs','lastSeenAt','endedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeSeconds','lastSeenAt','endedAt'])
         && request.resource.data.activeSeconds is int
         && request.resource.data.activeSeconds >= resource.data.activeSeconds
         && request.resource.data.activeSeconds <= resource.data.activeSeconds + 60
         && request.resource.data.lastSeenAt == request.time;
-      allow read: if isAdmin();
+      allow read, delete: if isAdmin();
     }
 
-    // Behaviour events (views, pay screen opened, etc). Players can only add their own.
+    // Behaviour events are no longer collected. Old ones stay readable to admins until deleted.
     match /events/{id} {
-      allow create: if signedIn()
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.type is string && request.resource.data.type.size() < 40
-        && request.resource.data.at == request.time
-        && request.resource.data.keys().size() <= 8;
-      allow read: if isAdmin();
+      allow create: if false;
+      allow read, delete: if isAdmin();
     }
 
     // Launch offer settings: everyone can read (to show prices), only admins change it.

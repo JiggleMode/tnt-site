@@ -69,6 +69,8 @@ const start = async () => {
   const user = await new Promise(res => { const off = F.onAuthStateChanged(auth, u => { off(); res(u); }); });
   if (!user) return show('Please sign in', `Sign in on the games page to play ${game.name}.`, '<a class="btn" href="./">Go to sign in</a>');
 
+  const consent = await F.getDoc(F.doc(db, 'consents', user.uid)).catch(() => null);
+  if (!consent || !consent.exists()) return show('A parent needs to confirm first', 'Before playing, the parent or guardian who owns this account needs to accept the privacy notice on the games page.', '<a class="btn" href="./">Go to the games page</a>');
   const me = await F.getDoc(F.doc(db, 'users', user.uid));
   if (!((me.data() || {}).unlocked || []).includes(game.id)) {
     return show('Unlock this game first', `${game.name} isn't on your account yet.`, `<a class="btn" href="./#${esc(game.id)}">Unlock ${esc(game.name)}</a>`);
@@ -88,24 +90,23 @@ const start = async () => {
     catch (e) { /* not in Storage either */ }
   }
   if (!html) {
-    F.addDoc(F.collection(db, 'events'), { uid: user.uid, type: 'game_missing', gameId: game.id, at: F.serverTimestamp() }).catch(() => {});
     return show('Almost ready', `${game.name} is on your account, and we're just finishing setting it up. Please check back soon.`, '<a class="btn" href="./">Back to games</a>');
   }
 
   /* ---- play session tracking ---- */
   const sref = F.doc(F.collection(db, 'sessions'));
-  const ua = navigator.userAgent;
-  const platform = /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'Other';
+  /* Anonymous: no account id, no device details, no time zone. Only which game, when, for how long,
+     and a coarse device type, so we can see totals per game without tracking any child. */
+  const coarse = matchMedia('(pointer: coarse)').matches, wide = Math.min(screen.width, screen.height) >= 600;
+  const platform = !coarse ? 'computer' : wide ? 'tablet' : 'phone';
   await F.setDoc(sref, {
-    uid: user.uid, gameId: game.id,
+    gameId: game.id,
     startedAt: F.serverTimestamp(), lastSeenAt: F.serverTimestamp(), endedAt: null,
-    activeSeconds: 0, inputs: 0,
-    device: { platform, touch: matchMedia('(pointer: coarse)').matches, w: screen.width, h: screen.height },
-    tz: Intl.DateTimeFormat().resolvedOptions().timeZone || ''
-  });
+    activeSeconds: 0, platform
+  }).catch(() => {});  /* never block play if stats can't be saved */
 
-  let active = 0, sent = 0, inputs = 0, lastInput = Date.now(), lastTick = performance.now(), ended = false;
-  const touch = () => { lastInput = Date.now(); inputs++; };
+  let active = 0, sent = 0, lastInput = Date.now(), lastTick = performance.now(), ended = false;
+  const touch = () => { lastInput = Date.now(); };
   const watch = w => ['keydown', 'pointerdown', 'touchstart', 'wheel', 'pointermove'].forEach(ev => w.addEventListener(ev, ev === 'pointermove' ? () => { lastInput = Date.now(); } : touch, { passive: true, capture: true }));
   watch(window);
 
@@ -122,7 +123,7 @@ const start = async () => {
     const next = Math.min(Math.floor(active), sent + MAX_STEP);
     if (next === sent && !extra.endedAt) return Promise.resolve();
     sent = next;
-    return F.updateDoc(sref, { activeSeconds: next, inputs, lastSeenAt: F.serverTimestamp(), ...extra }).catch(() => {});
+    return F.updateDoc(sref, { activeSeconds: next, lastSeenAt: F.serverTimestamp(), ...extra }).catch(() => {});
   };
   setInterval(() => { if (!ended) flush(); }, FLUSH_EVERY);
   document.addEventListener('visibilitychange', () => { if (document.hidden && !ended) flush(); });

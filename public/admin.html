@@ -187,12 +187,13 @@ const boot = async () => {
     const days = +$('range').value, since = F.Timestamp.fromMillis(Date.now() - days * 864e5);
     $('app').innerHTML = '<div class="gate"><p class="note">Loading data…</p></div>';
     const q = (col, field, n) => F.getDocs(F.query(F.collection(db, col), F.where(field, '>=', since), F.orderBy(field, 'desc'), F.limit(n)));
-    const [us, gs, ss, ps, es, pr] = await Promise.all([
+    const [us, gs, ss, ps, cs, pr] = await Promise.all([
       F.getDocs(F.query(F.collection(db, 'users'), F.limit(5000))),
       F.getDocs(F.collection(db, 'gameStats')),
-      q('sessions', 'startedAt', 5000), q('payments', 'at', 5000), q('events', 'at', 10000),
+      q('sessions', 'startedAt', 5000), q('payments', 'at', 5000), F.getDocs(F.collection(db, 'consents')).catch(() => ({ docs: [] })),
       F.getDoc(F.doc(db, 'config', 'promo')),
     ]);
+    const dr = await F.getDocs(F.collection(db, 'deletionRequests')).catch(() => ({ docs: [] }));
     const gi = await F.getDocs(F.collection(db, 'gameFileInfo')).catch(() => ({ docs: [] }));
     const po = await F.getDocs(F.query(F.collection(db, 'orders'), F.where('status', '==', 'pending'), F.limit(500))).catch(() => ({ docs: [] }));
     data = {
@@ -200,19 +201,20 @@ const boot = async () => {
       gameStats: Object.fromEntries(gs.docs.map(d => [d.id, d.data()])),
       sessions: ss.docs.map(d => ({ id: d.id, ...d.data() })),
       payments: ps.docs.map(d => ({ id: d.id, ...d.data() })),
-      events: es.docs.map(d => d.data()),
+      consents: Object.fromEntries(cs.docs.map(d => [d.id, d.data()])),
+      deletions: dr.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (ts(a.at) || 0) - (ts(b.at) || 0)),
       fileInfo: Object.fromEntries(gi.docs.map(d => [d.id, d.data()])),
       pendingOrders: po.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (ts(a.createdAt) || 0) - (ts(b.createdAt) || 0)),
       promo: { active: true, percent: 20, firstPurchaseOnly: true, label: '20% off your first game', ...(pr.exists() ? pr.data() : {}) },
-      days, capped: ss.size >= 5000 || es.size >= 10000
+      days, capped: ss.size >= 5000
     };
     draw();
   };
 
   const draw = () => {
-    const { users, sessions, payments, events, promo } = data;
+    const { users, sessions, payments, promo, consents } = data;
     const U = Object.fromEntries(users.map(u => [u.id, u]));
-    const who = uid => (U[uid] && (U[uid].name || U[uid].email)) || uid.slice(0, 8);
+    const who = uid => (U[uid] && (U[uid].name || U[uid].email)) || String(uid || '').slice(0, 8) || '—';
 
     /* sessions in period */
     const S = sessions.map(s => {
@@ -222,29 +224,24 @@ const boot = async () => {
     const revenue = payments.reduce((a, p) => a + (p.amount || 0), 0);
     const discounted = payments.filter(p => p.discountPercent > 0);
     const active = S.reduce((a, s) => a + (s.activeSeconds || 0), 0);
-    const players = new Set(S.map(s => s.uid));
     const buyers = new Set(payments.map(p => p.uid));
-    const cnt = t => events.filter(e => e.type === t).length;
 
     /* per game in period */
     const per = games.map(g => {
       const gs = S.filter(s => s.gameId === g.id), gp = payments.filter(p => p.gameId === g.id);
-      return { g, secs: gs.reduce((a, s) => a + (s.activeSeconds || 0), 0), sess: gs.length, players: new Set(gs.map(s => s.uid)).size,
-        rev: gp.reduce((a, p) => a + (p.amount || 0), 0), buys: gp.length, views: events.filter(e => e.type === 'game_view' && e.gameId === g.id).length,
-        opens: events.filter(e => e.type === 'pay_open' && e.gameId === g.id).length };
+      return { g, secs: gs.reduce((a, s) => a + (s.activeSeconds || 0), 0), sess: gs.length,
+        rev: gp.reduce((a, p) => a + (p.amount || 0), 0), buys: gp.length };
     });
     const byHour = Array(24).fill(0), byDay = Array(7).fill(0);
     S.forEach(s => { if (s.start) { byHour[s.start.getHours()]++; byDay[(s.start.getDay() + 6) % 7]++; } });
-    const dev = {}; S.forEach(s => { const k = (s.device && s.device.platform) || 'Other'; dev[k] = (dev[k] || 0) + (s.activeSeconds || 0); });
+    const dev = {}; S.forEach(s => { const k = s.platform || (s.device && s.device.platform) || 'Other'; dev[k] = (dev[k] || 0) + (s.activeSeconds || 0); });
     const lens = [[0, 300, 'Under 5 min'], [300, 900, '5–15 min'], [900, 1800, '15–30 min'], [1800, 3600, '30–60 min'], [3600, 1e9, 'Over 1 hour']]
       .map(([a, b, l]) => ({ l, v: S.filter(s => (s.activeSeconds || 0) >= a && (s.activeSeconds || 0) < b).length }));
 
-    /* players (all time totals from the users docs) */
-    const P = users.filter(u => (u.unlocked || []).length || u.totalSeconds).map(u => {
-      const st = u.stats || {}, fav = Object.entries(st).sort((a, b) => (b[1].seconds || 0) - (a[1].seconds || 0))[0];
-      return { u, owned: (u.unlocked || []).length, spent: u.spentPaise || 0, secs: u.totalSeconds || 0,
-        sess: Object.values(st).reduce((a, x) => a + (x.sessions || 0), 0), fav: fav && fav[1].seconds ? fav[0] : null, last: ts(u.lastPlayedAt) };
-    }).sort((a, b) => b.secs - a.secs);
+    /* accounts: purchases and consent only. Per-player play time is not tracked (children's data rules). */
+    const P = users.filter(u => (u.unlocked || []).length || consents[u.id]).map(u => ({ u, owned: (u.unlocked || []).length, spent: u.spentPaise || 0, consent: consents[u.id] || null }))
+      .sort((a, b) => b.spent - a.spent);
+    const noConsent = users.filter(u => (u.unlocked || []).length && !consents[u.id]).length;
 
     /* cross-sell: owners of game A who also own game B */
     const pairs = {};
@@ -259,13 +256,18 @@ const boot = async () => {
       ${data.pendingOrders.map(o => `<tr><td data-l="Submitted">${when(ts(o.createdAt))}</td><td data-l="Player">${esc(o.name || '—')}<br><span class="note">${esc(o.email || o.uid)}</span></td><td data-l="Game">${esc(gname(o.gameId))}</td><td class="n" data-l="Amount">₹${esc(o.amount)}</td><td data-l="Order code"><code>${esc(o.id)}</code></td>
         <td data-l=""><a class="b" href="admin.html?approve=${encodeURIComponent(o.id)}">Review</a></td></tr>`).join('') || '<tr><td colspan="6" class="note">Nothing waiting.</td></tr>'}
       </tbody></table></div></section>
+    ${data.deletions.length ? `<section class="card" style="margin-bottom:16px;border-color:var(--coral)"><h2>Data deletion requests</h2><p class="sub">The law gives you a limited time to act. Deleting removes the account's profile, unlocked games, consent and orders. Payment records are kept for tax and accounting. Then remove the person in Firebase console &gt; Authentication.</p>
+      <div class="scroll"><table class="stack"><thead><tr><th>Requested</th><th>Account</th><th></th></tr></thead><tbody>
+      ${data.deletions.map(d => `<tr><td data-l="Requested">${when(ts(d.at))}</td><td data-l="Account">${esc(d.email || '—')}<br><span class="note">${esc(d.id)}</span></td>
+        <td data-l=""><button type="button" class="b" data-del="${esc(d.id)}">Delete data</button></td></tr>`).join('')}
+      </tbody></table></div><p class="note" id="delmsg" role="status"></p></section>` : ''}
     <section class="kpis">
       <div class="kpi"><span>Revenue</span><b>${inr(revenue)}</b><small>${period}</small></div>
       <div class="kpi"><span>Games sold</span><b>${payments.length}</b><small>${buyers.size} buyers</small></div>
       <div class="kpi"><span>Launch offer used</span><b>${discounted.length}</b><small>${inr(discounted.reduce((a, p) => a + Math.round((p.amount || 0) * p.discountPercent / (100 - p.discountPercent)), 0))} given as discount</small></div>
-      <div class="kpi"><span>Play time</span><b>${dur(active)}</b><small>${players.size} players</small></div>
+      <div class="kpi"><span>Play time</span><b>${dur(active)}</b><small>anonymous total</small></div>
       <div class="kpi"><span>Play sessions</span><b>${S.length}</b><small>avg ${dur(S.length ? active / S.length : 0)} each</small></div>
-      <div class="kpi"><span>Per player</span><b>${dur(players.size ? active / players.size : 0)}</b><small>average play time</small></div>
+      <div class="kpi"><span>Parent consents</span><b>${Object.keys(consents).length}</b><small>${noConsent ? noConsent + ' buyer(s) still to confirm' : 'all buyers confirmed'}</small></div>
     </section>
 
     <section class="grid">
@@ -277,25 +279,22 @@ const boot = async () => {
         ${cols(byHour, byHour.map((_, h) => h % 3 ? '' : String(h)))}</div>
       <div class="card"><h2>Days of the week</h2><p class="sub">Sessions started</p>
         ${cols(byDay, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])}</div>
-      <div class="card"><h2>Session length</h2><p class="sub">How long people stay per session</p>${bars(lens, v => v + ' sessions')}</div>
+      <div class="card"><h2>Session length</h2><p class="sub">How long each play session lasts</p>${bars(lens, v => v + ' sessions')}</div>
       <div class="card"><h2>Devices</h2><p class="sub">Play time by platform</p>${bars(Object.entries(dev).sort((a, b) => b[1] - a[1]).map(([l, v]) => ({ l, v })), dur)}</div>
-      <div class="card funnel"><h2>Purchase funnel</h2><p class="sub">Signed-in visitors, ${period}</p>
-        ${bars([{ l: 'Saw a game', v: cnt('game_view') }, { l: 'Opened pay screen', v: cnt('pay_open') }, { l: 'Started payment', v: cnt('pay_start') }, { l: 'Paid', v: payments.length }], v => String(v), 'var(--gold)')}
-        <p class="note" style="margin:10px 0 0">Payment failures: ${cnt('pay_fail')} · closed checkout: ${cnt('pay_dismiss')}</p></div>
       <div class="card"><h2>Often bought together</h2><p class="sub">Players who own both games (all time)</p>${bars(topPairs, v => v + ' players', 'var(--coral)')}</div>
 
-      <div class="card wide"><h2>Games at a glance</h2><p class="sub">${period}. "Interest" = pay screens opened.</p>
-        <div class="scroll"><table class="stack"><thead><tr><th>Game</th><th class="n">Players</th><th class="n">Sessions</th><th class="n">Play time</th><th class="n">Avg session</th><th class="n">Interest</th><th class="n">Sold</th><th class="n">Revenue</th></tr></thead><tbody>
-        ${per.map(x => `<tr><td data-l="Game">${esc(x.g.name)}</td><td class="n" data-l="Players">${x.players}</td><td class="n" data-l="Sessions">${x.sess}</td><td class="n" data-l="Play time">${dur(x.secs)}</td><td class="n" data-l="Avg session">${dur(x.sess ? x.secs / x.sess : 0)}</td><td class="n" data-l="Interest">${x.opens}</td><td class="n" data-l="Sold">${x.buys}</td><td class="n" data-l="Revenue">${inr(x.rev)}</td></tr>`).join('')}
+      <div class="card wide"><h2>Games at a glance</h2><p class="sub">${period}. Play figures are anonymous totals.</p>
+        <div class="scroll"><table class="stack"><thead><tr><th>Game</th><th class="n">Sessions</th><th class="n">Play time</th><th class="n">Avg session</th><th class="n">Sold</th><th class="n">Revenue</th></tr></thead><tbody>
+        ${per.map(x => `<tr><td data-l="Game">${esc(x.g.name)}</td><td class="n" data-l="Sessions">${x.sess}</td><td class="n" data-l="Play time">${dur(x.secs)}</td><td class="n" data-l="Avg session">${dur(x.sess ? x.secs / x.sess : 0)}</td><td class="n" data-l="Sold">${x.buys}</td><td class="n" data-l="Revenue">${inr(x.rev)}</td></tr>`).join('')}
         </tbody></table></div></div>
 
-      <div class="card wide"><h2>Players</h2><p class="sub">All-time totals. Sorted by play time.</p>
+      <div class="card wide"><h2>Accounts</h2><p class="sub">Parent and guardian accounts, sorted by amount spent. We don't track individual players' play.</p>
         <div class="tools"><input type="search" id="pq" placeholder="Search name or email" aria-label="Search players"><button type="button" id="pcsv">Download CSV</button></div>
-        <div class="scroll"><table class="stack"><thead><tr><th>Player</th><th>Owns</th><th class="n">Spent</th><th class="n">Play time</th><th class="n">Sessions</th><th>Favourite</th><th>Last played</th></tr></thead><tbody id="ptb"></tbody></table></div></div>
+        <div class="scroll"><table class="stack"><thead><tr><th>Account</th><th>Owns</th><th class="n">Spent</th><th>Parent consent</th></tr></thead><tbody id="ptb"></tbody></table></div></div>
 
-      <div class="card wide"><h2>Play sessions</h2><p class="sub">Audit trail: who played what, from when to when. "Active" excludes idle time.</p>
-        <div class="tools"><input type="search" id="sq" placeholder="Search player or game" aria-label="Search sessions"><button type="button" id="scsv">Download CSV</button></div>
-        <div class="scroll"><table class="stack"><thead><tr><th>Player</th><th>Game</th><th>Started</th><th>Ended</th><th class="n">Active</th><th class="n">Total</th><th>Device</th></tr></thead><tbody id="stb"></tbody></table></div></div>
+      <div class="card wide"><h2>Play sessions</h2><p class="sub">Anonymous: which game was played, from when to when. Not linked to any account. "Active" excludes idle time.</p>
+        <div class="tools"><input type="search" id="sq" placeholder="Search game" aria-label="Search sessions"><button type="button" id="scsv">Download CSV</button></div>
+        <div class="scroll"><table class="stack"><thead><tr><th>Game</th><th>Started</th><th>Ended</th><th class="n">Active</th><th class="n">Total</th><th>Device</th></tr></thead><tbody id="stb"></tbody></table></div></div>
 
       <div class="card wide"><h2>Payments</h2><p class="sub">${period}</p>
         <div class="tools"><button type="button" id="paycsv">Download CSV</button></div>
@@ -312,6 +311,9 @@ const boot = async () => {
           <td class="n" data-l="Size">${f ? kb(f.size || 0) : '—'}</td><td data-l="Updated">${f ? when(ts(f.updatedAt)) : '—'}</td></tr>`; }).join('')}
         </tbody></table></div></div>
 
+      <div class="card wide"><h2>Old tracking data</h2><p class="sub">Before 5 December 2026 the site logged behaviour events and per-player play sessions. Children's data rules don't allow that, so erase it. Anonymous play statistics are kept.</p>
+        <div class="tools"><button type="button" id="legacy">Erase old tracking data</button><span class="note" id="lmsg" role="status"></span></div></div>
+
       <div class="card wide"><h2>Launch offer</h2><p class="sub">Changes apply to the shop and to new orders straight away.</p>
         <form class="promo" id="pf">
           <label class="sw"><input type="checkbox" id="pa" ${promo.active ? 'checked' : ''}> Offer is on</label>
@@ -326,24 +328,56 @@ const boot = async () => {
     const drawP = () => { const q = $('pq').value.trim().toLowerCase(); $('ptb').innerHTML = pRows(q).map(x => `<tr>
       <td data-l="Player"><b>${esc(x.u.name || '—')}</b><br><span class="note">${esc(x.u.email || x.u.id)}</span></td>
       <td data-l="Owns">${(x.u.unlocked || []).map(id => `<span class="chip">${esc(gname(id))}</span>`).join('')}</td>
-      <td class="n" data-l="Spent">${inr(x.spent)}</td><td class="n" data-l="Play time">${dur(x.secs)}</td><td class="n" data-l="Sessions">${x.sess}</td>
-      <td data-l="Favourite">${x.fav ? esc(gname(x.fav)) : '—'}</td><td data-l="Last played">${when(x.last)}</td></tr>`).join('') || '<tr><td colspan="7" class="note">No players yet.</td></tr>'; };
-    const sRows = q => S.filter(s => !q || (who(s.uid) + ' ' + ((U[s.uid] || {}).email || '') + ' ' + gname(s.gameId)).toLowerCase().includes(q));
+      <td class="n" data-l="Spent">${inr(x.spent)}</td><td data-l="Parent consent">${x.consent ? when(ts(x.consent.at)) : '<span style="color:var(--gold)">Not yet</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="note">No accounts yet.</td></tr>'; };
+    const sRows = q => S.filter(s => !q || gname(s.gameId).toLowerCase().includes(q));
     const drawS = () => { const q = $('sq').value.trim().toLowerCase(); $('stb').innerHTML = sRows(q).slice(0, 500).map(s => `<tr>
-      <td data-l="Player">${esc(who(s.uid))}</td><td data-l="Game">${esc(gname(s.gameId))}</td><td data-l="Started">${when(s.start)}</td>
+      <td data-l="Game">${esc(gname(s.gameId))}</td><td data-l="Started">${when(s.start)}</td>
       <td data-l="Ended">${s.endedAt ? when(s.end) : `<span class="note">${when(s.end)} (last seen)</span>`}</td>
       <td class="n" data-l="Active">${dur(s.activeSeconds)}</td><td class="n" data-l="Total">${dur(s.wall)}</td>
-      <td data-l="Device">${esc((s.device && s.device.platform) || '—')}</td></tr>`).join('') || '<tr><td colspan="7" class="note">No sessions in this period.</td></tr>'; };
+      <td data-l="Device">${esc(s.platform || (s.device && s.device.platform) || '—')}</td></tr>`).join('') || '<tr><td colspan="6" class="note">No sessions in this period.</td></tr>'; };
     drawP(); drawS();
     $('pq').addEventListener('input', drawP); $('sq').addEventListener('input', drawS);
 
     const iso = d => d ? d.toISOString() : '';
-    $('pcsv').addEventListener('click', () => csv('tnt-players.csv', ['name', 'email', 'uid', 'games_owned', 'spent_inr', 'play_seconds', 'sessions', 'favourite', 'last_played'],
-      pRows('').map(x => [x.u.name, x.u.email, x.u.id, (x.u.unlocked || []).map(gname).join('; '), x.spent / 100, x.secs, x.sess, x.fav ? gname(x.fav) : '', iso(x.last)])));
-    $('scsv').addEventListener('click', () => csv('tnt-sessions.csv', ['session_id', 'player', 'email', 'uid', 'game', 'started', 'ended', 'ended_cleanly', 'active_seconds', 'total_seconds', 'inputs', 'platform', 'touch', 'timezone'],
-      S.map(s => [s.id, who(s.uid), (U[s.uid] || {}).email, s.uid, gname(s.gameId), iso(s.start), iso(s.end), s.endedAt ? 'yes' : 'no', s.activeSeconds || 0, Math.round(s.wall), s.inputs || 0, s.device && s.device.platform, s.device && s.device.touch, s.tz])));
+    $('pcsv').addEventListener('click', () => csv('tnt-accounts.csv', ['name', 'email', 'uid', 'games_owned', 'spent_inr', 'parent_consent_at'],
+      pRows('').map(x => [x.u.name, x.u.email, x.u.id, (x.u.unlocked || []).map(gname).join('; '), x.spent / 100, x.consent ? iso(ts(x.consent.at)) : ''])));
+    $('scsv').addEventListener('click', () => csv('tnt-sessions.csv', ['session_id', 'game', 'started', 'ended', 'ended_cleanly', 'active_seconds', 'total_seconds', 'device'],
+      S.map(s => [s.id, gname(s.gameId), iso(s.start), iso(s.end), s.endedAt ? 'yes' : 'no', s.activeSeconds || 0, Math.round(s.wall), s.platform || (s.device && s.device.platform) || ''])));
     $('paycsv').addEventListener('click', () => csv('tnt-payments.csv', ['when', 'email', 'uid', 'game', 'amount_inr', 'discount_percent', 'payment_id', 'order_id', 'source'],
       payments.map(p => [iso(ts(p.at)), p.email, p.uid, gname(p.gameId), (p.amount || 0) / 100, p.discountPercent || 0, p.paymentId, p.orderId, p.source])));
+
+    document.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async () => {
+      const uid = b.dataset.del, d = data.deletions.find(x => x.id === uid);
+      if (!confirm(`Delete all data for ${d && d.email ? d.email : uid}? Their games will be locked. This can't be undone.`)) return;
+      b.disabled = true; $('delmsg').textContent = 'Deleting…';
+      try {
+        const os = await F.getDocs(F.query(F.collection(db, 'orders'), F.where('uid', '==', uid)));
+        for (const o of os.docs) await F.deleteDoc(o.ref);
+        await F.deleteDoc(F.doc(db, 'users', uid));
+        await F.deleteDoc(F.doc(db, 'consents', uid));
+        await F.deleteDoc(F.doc(db, 'deletionRequests', uid));
+        $('delmsg').textContent = 'Deleted. Now remove this person in Firebase console > Authentication.';
+        data.deletions = data.deletions.filter(x => x.id !== uid); data.users = data.users.filter(x => x.id !== uid); delete data.consents[uid];
+        setTimeout(draw, 2500);
+      } catch (err) { b.disabled = false; $('delmsg').textContent = err.code === 'permission-denied' ? 'Not allowed: publish the latest firestore.rules first.' : 'Delete failed: ' + err.message; }
+    }));
+
+    $('legacy').addEventListener('click', async () => {
+      if (!confirm('Erase all old behaviour events and per-player play sessions? This cannot be undone.')) return;
+      const b = $('legacy'); b.disabled = true; let n = 0;
+      try {
+        for (;;) {
+          const ev = await F.getDocs(F.query(F.collection(db, 'events'), F.limit(300)));
+          if (ev.empty) break;
+          for (const d of ev.docs) { await F.deleteDoc(d.ref); n++; }
+          $('lmsg').textContent = `Erased ${n}…`;
+        }
+        const ss = await F.getDocs(F.collection(db, 'sessions'));
+        for (const d of ss.docs) { const x = d.data(); if (x.uid || x.device || x.tz) { await F.deleteDoc(d.ref); n++; } }
+        $('lmsg').textContent = `Done: erased ${n} old record${n === 1 ? '' : 's'}.`;
+      } catch (err) { $('lmsg').textContent = err.code === 'permission-denied' ? 'Not allowed: publish the latest firestore.rules first.' : 'Failed: ' + err.message; }
+      b.disabled = false;
+    });
 
     $('gfile').addEventListener('change', async e => {
       const files = [...e.target.files], items = [], log = [];

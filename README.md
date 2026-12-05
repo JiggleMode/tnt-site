@@ -39,6 +39,18 @@
 - **Tables:** every game, every player (games owned, amount spent, play time, favourite game, last played), every **play session** (the audit trail) and every payment. Each table can be downloaded as a CSV.
 - **Launch offer controls:** switch it on or off, change the %, keep it first-purchase-only or not, and edit the label. Changes apply straight away.
 
+## Children's data (India DPDP Act)
+
+The players are children, so the site follows India's Digital Personal Data Protection Act and Rules (most duties apply from May 2027):
+
+- **Parent/guardian accounts:** after Google sign-in, the account holder confirms they are 18+, the child's parent or guardian, and agree to the privacy notice. This is saved in `consents/<uid>`. Orders and play sessions are refused by the rules until it exists.
+- **No tracking of children:** no behaviour events are logged. Play sessions are anonymous: only game, start and end time, active seconds, and phone, tablet or computer. There's no account id.
+- **Privacy notice:** `privacy.html`, linked from the footer, sign-in and account menu, with a contact form for data requests.
+- **Deletion:** "Delete my data" in the account menu creates `deletionRequests/<uid>`. The dashboard lists requests with a **Delete data** button, which removes the profile, unlocks, consent and orders but keeps payment records for tax. Then remove the person in Firebase console > Authentication. Aim to finish within 30 days.
+- **Old data:** the dashboard's **Erase old tracking data** button removes events and per-player sessions recorded before 5 Dec 2026.
+
+**Note:** the tick-box confirmation is a declaration. The rules ask for *verifiable* parental consent, and a UPI payment from the parent's account helps support it. Before May 2027, check with a lawyer whether you need a stronger check, such as DigiLocker age verification.
+
 ## Game files: games play on this site, not on claude.ai
 
 Buyers play every game on this site (`play.html`), so they never see a Claude sign-in. Each game's HTML is stored in Firestore at `gameFiles/<id>`, and the security rules let only owners of that game (and admins) read it. This works on the free Spark plan, with no Storage or Cloud Functions needed.

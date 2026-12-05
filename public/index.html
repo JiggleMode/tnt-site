@@ -155,6 +155,14 @@ footer p{color:var(--mute);margin:10px 0 0;max-width:46ch}
 .price s{color:var(--mute);font-size:20px;font-weight:700}
 .save{display:inline-block;background:var(--coral);color:#fff;font-size:13px;font-weight:800;padding:3px 10px;border-radius:999px;margin-left:6px}
 
+/* consent + account menu links */
+.consent{display:grid;gap:12px}
+.consent label{display:grid;grid-template-columns:22px 1fr;gap:10px;align-items:start;font-size:15px;color:#cfe7e9}
+.consent input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--aqua)}
+.consent a,.dbody .fine a,.copy a{color:var(--aqua)}
+.linkbtn{background:none;border:0;color:var(--mute);text-decoration:underline;cursor:pointer;margin-top:12px;min-height:44px;font-size:14px}
+.menu .mlink{display:flex;align-items:center;margin-top:8px;width:100%;min-height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:#fff;font-weight:600;font-size:14px;text-decoration:none;cursor:pointer}
+
 /* top bar + account */
 .topbar{max-width:1240px;margin:0 auto 8px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .logo{font-weight:900;font-size:22px;letter-spacing:-.03em;text-decoration:none}
@@ -281,7 +289,7 @@ dialog::backdrop{background:rgba(2,14,18,.72);backdrop-filter:blur(6px);-webkit-
     </div>
     <div class="links" id="flinks"></div>
   </div>
-  <div class="copy">The TnT Brother Games. Unlocked games are saved to your account.</div>
+  <div class="copy">The TnT Brother Games. Accounts are for parents and guardians; children play on a parent's account. We don't show ads or track players. <a href="privacy.html">Privacy notice</a></div>
 </footer>
 
 <dialog id="dlg" aria-labelledby="dTitle">
@@ -350,7 +358,8 @@ const offer = () => {
   return ok ? { amt: Math.round(BASE * (100 - pct) / 100), pct } : { amt: BASE, pct: 0 };
 };
 const rs = n => '₹' + n;
-const logEvent = (type, extra = {}) => { if (!user || !db) return; F.addDoc(F.collection(db, 'events'), { uid: user.uid, type, ...extra, at: F.serverTimestamp() }).catch(() => {}); };
+/* No behavioural tracking: we don't log what players view or click (children's data rules, India DPDP Act). */
+const logEvent = () => {};
 const showOffer = () => {
   const o = offer();
   $('promo').classList.toggle('on', o.pct > 0);
@@ -422,10 +431,55 @@ const loginScreen = msg => {
     <p class="fine" style="margin:8px 0 0">${esc(msg || 'Sign in to unlock games and keep them on every device.')}</p>
     ${ready ? `<div class="prov">
       <button type="button" data-prov="google">Continue with Google</button>
-    </div><p class="err" id="lErr" hidden></p>`
+    </div><p class="err" id="lErr" hidden></p>
+    <p class="fine">Accounts are for parents and guardians (18+). Children play on a parent's account. See our <a href="privacy.html">privacy notice</a>.</p>`
     : `<p class="soon" style="margin-top:16px">Sign-in isn't switched on yet. Check back soon.</p>`}`;
   open();
 };
+/* ---- parent/guardian consent (India DPDP Act: children's data needs a parent's consent) ---- */
+const CONSENT_VERSION = '2026-12-05';
+let consentOk = false, unsubConsent = null;
+const consentScreen = () => {
+  $('dArt').innerHTML = '';
+  $('dBody').innerHTML = `<small>One quick step</small><h3 id="dTitle">For parents and guardians</h3>
+    <p class="fine" style="margin:8px 0 14px">TnT Brother Games are made for kids, so a parent or guardian needs to own this account. Children play on your account; we don't create accounts for children.</p>
+    <form id="cf" class="consent">
+      <label><input type="checkbox" required id="c1"><span>I am 18 or older.</span></label>
+      <label><input type="checkbox" required id="c2"><span>I am the parent or legal guardian of any child who will play on this account, and I agree to their use of it.</span></label>
+      <label><input type="checkbox" required id="c3"><span>I have read the <a href="privacy.html" target="_blank" rel="noopener">privacy notice</a> and agree to TnT Brother Games keeping this account's name, email and purchases so games stay unlocked.</span></label>
+      <button class="btn coral" type="submit">Agree and continue</button>
+      <p class="err" id="cErr" hidden></p>
+    </form>
+    <button type="button" class="linkbtn" id="cOut">Not a parent or guardian? Sign out</button>`;
+  $('cf').addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      await F.setDoc(F.doc(db, 'consents', user.uid), { adult: true, guardian: true, notice: true, version: CONSENT_VERSION, at: F.serverTimestamp() });
+      consentOk = true;
+      const g = pending && games.find(x => x.id === pending); pending = null;
+      if (g && !has(g)) payScreen(g); else dlg.close();
+    } catch (err) { fail('cErr', { message: 'Could not save your answer. Please try again.' }); }
+  });
+  $('cOut').addEventListener('click', () => { dlg.close(); F.signOut(auth); });
+  open();
+};
+const deleteScreen = async () => {
+  $('dArt').innerHTML = '';
+  let sent = false;
+  try { sent = (await F.getDoc(F.doc(db, 'deletionRequests', user.uid))).exists(); } catch (e) {}
+  $('dBody').innerHTML = sent
+    ? `<small>Your data</small><h3 id="dTitle">Request received</h3><p class="fine" style="margin:8px 0 0">We've got your request to delete this account's data and will complete it within 30 days. You can keep playing until then.</p>`
+    : `<small>Your data</small><h3 id="dTitle">Delete my data</h3>
+      <p class="fine" style="margin:8px 0 12px">We'll delete this account's name, email, consent record, orders and unlocked games. <b>Games you bought will no longer be unlocked.</b> We keep payment records only as long as tax and accounting law requires.</p>
+      <button class="btn coral" type="button" id="delGo">Request deletion</button><p class="err" id="dErr" hidden></p>
+      <p class="fine">Want a copy of your data or a correction instead? Use the contact form in the <a href="privacy.html">privacy notice</a>.</p>`;
+  if (!sent) $('delGo').addEventListener('click', async () => {
+    try { await F.setDoc(F.doc(db, 'deletionRequests', user.uid), { email: user.email || '', at: F.serverTimestamp() }); deleteScreen(); }
+    catch (e) { fail('dErr', { message: 'Could not send the request. Please try again.' }); }
+  });
+  open();
+};
+
 /* ---- pay by UPI QR; you approve each order by hand ---- */
 const newCode = () => 'TNT' + Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
 const upiUrl = (amt, g, code) => 'upi://pay?' + [['pa', PAYMENT.upiId], ['pn', PAYMENT.payeeName || 'TnT Brother Games'], ['am', amt.toFixed(2)], ['cu', 'INR'], ['tn', code + ' ' + g.name]]
@@ -434,6 +488,7 @@ const qrSvg = text => { try { const q = qrcode(0, 'M'); q.addData(text); q.make(
 const isPhone = matchMedia('(pointer: coarse)').matches;
 const payScreen = g => {
   if (!user) { pending = g.id; return loginScreen(`Sign in to unlock ${g.name}.`); }
+  if (!consentOk) { pending = g.id; return consentScreen(); }
   if (waiting(g)) return waitScreen(g, orders.get(g.id));
   const o = offer(), code = newCode(), url = upiUrl(o.amt, g, code), last = orders.get(g.id);
   $('dArt').innerHTML = '';
@@ -494,9 +549,11 @@ const renderAuth = () => {
   const av = user.photoURL ? `<img src="${esc(user.photoURL)}" alt="" referrerpolicy="no-referrer">` : esc(name.trim()[0].toUpperCase());
   $('auth').innerHTML = `<div class="acct"><button class="signin" type="button" id="acctBtn" aria-expanded="false"><span class="av">${av}</span>${esc(name.split(' ')[0])}</button>
     <div class="menu" id="menu" hidden><b>${esc(name)}</b><small>${esc(user.email || '')}</small><small style="margin-top:8px">${owned.size} game${owned.size === 1 ? '' : 's'} unlocked</small>
+    <a class="mlink" href="privacy.html">Privacy notice</a><button type="button" id="delme" class="mlink">Delete my data</button>
     <button type="button" id="out">Sign out</button></div></div>`;
   $('acctBtn').addEventListener('click', () => { const m = $('menu'); m.hidden = !m.hidden; $('acctBtn').setAttribute('aria-expanded', String(!m.hidden)); });
   $('out').addEventListener('click', () => F.signOut(auth));
+  $('delme').addEventListener('click', () => { $('menu').hidden = true; deleteScreen(); });
 };
 /* load Firebase in the background so the page always shows, even if it can't load */
 const V = 'https://www.gstatic.com/firebasejs/10.14.1/';
@@ -514,7 +571,14 @@ const startFirebase = async () => {
     user = u; owned = new Set(); purchases = 0; orders = new Map();
     if (unsub) { unsub(); unsub = null; }
     if (unsubOrders) { unsubOrders(); unsubOrders = null; }
+    if (unsubConsent) { unsubConsent(); unsubConsent = null; }
+    consentOk = false;
     if (u) {
+      let asked = false;
+      unsubConsent = F.onSnapshot(F.doc(db, 'consents', u.uid), c => {
+        consentOk = c.exists();
+        if (!consentOk && !asked) { asked = true; setTimeout(consentScreen, 0); }
+      }, () => {});
       if (dlg.open && !pending) dlg.close();
       let first = true;
       unsubOrders = F.onSnapshot(F.query(F.collection(db, 'orders'), F.where('uid', '==', u.uid)), s => {
@@ -569,7 +633,7 @@ const submitPaid = async (g, o, code) => {
   orders.set(g.id, { id: code, status: 'pending', amount: o.amt }); render();
   waitScreen(g, orders.get(g.id));
 };
-const play = id => { logEvent('play_click', { gameId: id }); location.href = `play.html?g=${id}`; };
+const play = id => { if (user && !consentOk) return consentScreen(); location.href = `play.html?g=${id}`; };
 
 document.addEventListener('click', e => {
   const t = e.target;
